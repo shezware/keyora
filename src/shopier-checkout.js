@@ -1,3 +1,5 @@
+import { accessToken } from './account.js';
+
 const STORAGE = 'keyora-shopier-checkout-v1';
 let busy = false;
 const messages = {
@@ -10,6 +12,9 @@ const messages = {
   shopier_permission_denied: 'Shopier ürün oluşturma izni vermedi. Mağazayla iletişime geç.',
   shopier_lookup_failed: 'Shopier sipariş bağlantısı kontrol edilemedi. Biraz sonra tekrar dene.',
   order_not_found: 'Ödeme bağlantısı henüz doğrulanamadı. Yeni bağlantı oluşturmadan önce sipariş numarasıyla mağazaya ulaş.',
+  out_of_stock: 'Sepetindeki bir ürünün stoğu yetersiz. Sepeti güncelleyip tekrar dene.',
+  order_already_paid: 'Bu sipariş zaten ödenmiş. Hesabım > Siparişlerim bölümünden durumunu görebilirsin.',
+  order_store_failed: 'Sipariş kaydı şu anda oluşturulamadı. Biraz sonra tekrar dene; ödeme alınmadı.',
   creation_outcome_unknown: 'Shopier yanıtı kesinleşmedi. Tekrar bastığında yalnızca mevcut bağlantı aranacak; yeni ürün oluşturulmayacak.',
 };
 
@@ -25,12 +30,13 @@ function safeUrl(value) {
   return url.href;
 }
 async function request(body) {
+  const token = await accessToken();
   const response = await fetch('/api/shopier/checkout', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     body: JSON.stringify(body), signal: AbortSignal.timeout(55000),
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'checkout_failed');
+  if (!response.ok) throw Object.assign(new Error(data.error || 'checkout_failed'), { productId: data.productId, available: data.available });
   return data;
 }
 
@@ -38,7 +44,7 @@ export function checkoutMarkup(cart, products, money, escapeHtml) {
   const subtotal = cart.reduce((sum, item) => sum + products.find(p => p.id === item.id).price * item.qty, 0);
   const shipping = subtotal >= 2500 || !subtotal ? 0 : 99;
   const pending = readPending();
-  return `<main class="checkout-page"><div class="eyebrow">KEYORA / GÜVENLİ ÖDEME</div><h1>Son bir <em>kontrol.</em></h1><p class="content-lead">Sepetini kontrol et. Ödeme ve teslimat bilgilerini Shopier üzerinde tamamlayacaksın.</p><div class="checkout-layout"><form id="checkout-form" class="checkout-form"><h2>Shopier ile ödeme</h2><div class="demo-payment"><span>◎</span><div><b>Kart bilgilerin Shopier’de kalır.</b><p>Sepetin için özel bir sipariş bağlantısı hazırlanır. Ürünler, adetler ve seçeneklerin Shopier açıklamasında yer alır.</p></div></div><p>Kargo tutarı aşağıdaki toplama dahildir; bu bağlantıda ayrıca kargo ücreti eklenmez.</p><button class="btn btn-primary checkout-submit" type="submit">${pending?.stage === 'creating' ? 'Ödeme bağlantısını kontrol et' : 'Shopier ile öde'} <span>↗</span></button><p id="checkout-status" role="status" aria-live="polite">${pending ? 'Önceki bağlantın bu tarayıcıda saklanıyor. Ödeme durumu burada otomatik doğrulanmaz.' : ''}</p>${pending?.paymentUrl ? '<button class="btn btn-outline" type="button" id="new-shopier-order">Yeni sipariş başlat</button>' : ''}<p class="shopier-note">Ödeme tamamlandığında Shopier’in sipariş onayını esas al. Sadece bağlantının açılması, ödeme yapıldığı anlamına gelmez.</p></form><aside class="checkout-summary"><h2>Sipariş özeti</h2>${cart.map(item => { const p = products.find(p => p.id === item.id); return `<div class="checkout-item"><span>${escapeHtml(p.name)} <small>× ${item.qty}</small><small class="checkout-variant">${escapeHtml([item.color,item.connection,item.sw].filter(Boolean).join(' · '))}</small></span><b>${money(p.price * item.qty)}</b></div>`; }).join('')}<div class="summary-row"><span>Ara toplam</span><b>${money(subtotal)}</b></div><div class="summary-row"><span>Kargo</span><b>${shipping ? money(shipping) : 'Ücretsiz'}</b></div><div class="summary-row summary-total"><span>Toplam</span><b>${money(subtotal + shipping)}</b></div><p class="cart-disclaimer">Tutar, ödeme bağlantısı oluşturulmadan önce sunucuda yeniden hesaplanır.</p></aside></div></main>`;
+  return `<main class="checkout-page"><div class="eyebrow">KEYORA / GÜVENLİ ÖDEME</div><h1>Son bir <em>kontrol.</em></h1><p class="content-lead">Sepetini kontrol et. Ödeme ve teslimat bilgilerini Shopier üzerinde tamamlayacaksın.</p><div class="checkout-layout"><form id="checkout-form" class="checkout-form"><h2>Shopier ile ödeme</h2><div class="demo-payment"><span>◎</span><div><b>Kart bilgilerin Shopier’de kalır.</b><p>Sepetin için özel bir sipariş bağlantısı hazırlanır. Ürünler, adetler ve seçeneklerin Shopier açıklamasında yer alır.</p></div></div><p>Kargo tutarı aşağıdaki toplama dahildir; bu bağlantıda ayrıca kargo ücreti eklenmez.</p><button class="btn btn-primary checkout-submit" type="submit">${pending?.stage === 'creating' ? 'Ödeme bağlantısını kontrol et' : 'Shopier ile öde'} <span>↗</span></button><p id="checkout-status" role="status" aria-live="polite">${pending ? 'Önceki bağlantın bu tarayıcıda saklanıyor. Ödeme durumu burada otomatik doğrulanmaz.' : ''}</p>${pending?.paymentUrl ? '<button class="btn btn-outline" type="button" id="new-shopier-order">Yeni sipariş başlat</button>' : ''}<p class="shopier-note">Ödeme tamamlandığında Shopier’in sipariş onayını esas al. Sadece bağlantının açılması, ödeme yapıldığı anlamına gelmez. Giriş yapmışsan siparişin ve kargo takip numarası Hesabım › Siparişlerim bölümünde görünür. Ödenmeyen siparişler için ayrılan stok 2 saat sonra serbest bırakılır.</p></form><aside class="checkout-summary"><h2>Sipariş özeti</h2>${cart.map(item => { const p = products.find(p => p.id === item.id); return `<div class="checkout-item"><span>${escapeHtml(p.name)} <small>× ${item.qty}</small><small class="checkout-variant">${escapeHtml([item.color,item.connection,item.sw].filter(Boolean).join(' · '))}</small></span><b>${money(p.price * item.qty)}</b></div>`; }).join('')}<div class="summary-row"><span>Ara toplam</span><b>${money(subtotal)}</b></div><div class="summary-row"><span>Kargo</span><b>${shipping ? money(shipping) : 'Ücretsiz'}</b></div><div class="summary-row summary-total"><span>Toplam</span><b>${money(subtotal + shipping)}</b></div><p class="cart-disclaimer">Tutar, ödeme bağlantısı oluşturulmadan önce sunucuda yeniden hesaplanır.</p></aside></div></main>`;
 }
 
 export async function beginCheckout(form, cart, showToast) {
@@ -84,7 +90,7 @@ export async function beginCheckout(form, cart, showToast) {
     let result;
     try { result = await request({ action: 'create', token }); }
     catch (error) {
-      if (['shopier_permission_denied', 'invalid_quote', 'quote_expired', 'shopier_not_configured', 'shopier_lookup_failed', 'lookup_limit_reached'].includes(error.message)) localStorage.removeItem(STORAGE);
+      if (['shopier_permission_denied', 'invalid_quote', 'quote_expired', 'shopier_not_configured', 'shopier_lookup_failed', 'lookup_limit_reached', 'out_of_stock', 'order_store_failed', 'order_already_paid'].includes(error.message)) localStorage.removeItem(STORAGE);
       throw error;
     }
     savePending({ ...pending, ...result, stage: 'ready' });

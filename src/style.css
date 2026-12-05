@@ -42,3 +42,17 @@ html{scroll-behavior:smooth;scroll-padding-top:88px}
 /* Shopier direct checkout link for products already configured in the seller shop */
 .shopier-buy { display: flex; width: 100%; justify-content: center; align-items: center; gap: 8px; margin-top: 12px; text-decoration: none; }
 .shopier-note { margin: 8px 0 0; color: var(--muted, #777); font-size: 12px; line-height: 1.5; }
+/* Stok, form ve sipariş eklemeleri */
+.badge.badge-out{background:#2b302a;color:#f5f6f1}
+.add-mini.sold-out{opacity:.45;cursor:not-allowed}
+.stock-note{font-size:12px;font-weight:700;margin:14px 0 -4px;color:#4f6b0f}
+.stock-note.low{color:#9a5b12}
+.stock-note.out{color:#9a3b12}
+.add-detail[disabled]{opacity:.5;cursor:not-allowed}
+.hp-field{position:absolute!important;left:-9999px!important;width:1px;height:1px;opacity:0}
+.newsletter{flex-wrap:wrap;position:relative}
+.newsletter:has(.consent-check){border-bottom:0}
+.newsletter:has(.consent-check) input[type=email]{flex:1;border-bottom:1px solid #737d72}
+.newsletter:has(.consent-check)>button{border-bottom:1px solid #737d72}
+.newsletter .consent-check{flex-basis:100%;display:flex;gap:8px;align-items:flex-start;font-size:11px;line-height:1.5;margin-top:10px;opacity:.85;cursor:pointer}
+.newsletter .consent-check input{width:auto;margin:2px 0 0;padding:0}

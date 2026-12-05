@@ -1,4 +1,8 @@
 import { calculateCart, signQuote, verifyQuote, paymentResult, CheckoutError } from '../../lib/checkout.js';
+import { getStore, memberIdFromRequest, reserveOrder, attachListing, availableStock, StoreError } from '../../lib/store-db.js';
+
+// Testlerde veritabanı bağlantısını değiştirebilmek için.
+export const deps = { getStore, memberIdFromRequest };
 
 const inFlight = new Map();
 const rate = new Map();
@@ -74,22 +78,58 @@ export default async function handler(req, res) {
     const entry = rate.get(ip) || { count: 0, until: now + 60000 };
     if (++entry.count > 20) throw new CheckoutError('try_later', 429);
     rate.set(ip, entry);
+    const store = deps.getStore();
     if (body.action === 'quote') {
       const cart = calculateCart(body.items);
+      if (store) {
+        // Erken uyarı: kesin ayırma 'create' adımında veritabanı içinde yapılır.
+        let stock = null;
+        try { stock = await availableStock(store); } catch { stock = null; }
+        if (stock) {
+          const wanted = new Map();
+          for (const line of cart.lines) wanted.set(line.id, (wanted.get(line.id) || 0) + line.qty);
+          for (const [productId, qty] of wanted) if ((stock[productId] ?? 0) < qty) throw new StoreError('out_of_stock', 409, { productId, available: stock[productId] ?? 0 });
+        }
+      }
       return send(200, signQuote(cart, secret));
     }
     const quote = verifyQuote(body.token, secret, body.action === 'recover');
     const headers = { Authorization: 'Bearer ' + secret, Accept: 'application/json', 'Content-Type': 'application/json' };
     if (body.action === 'recover') {
       const existing = await findOrder(quote, headers);
-      return existing ? send(200, paymentResult(existing, quote)) : send(409, { error: 'order_not_found', orderId: quote.orderId });
+      if (!existing) return send(409, { error: 'order_not_found', orderId: quote.orderId });
+      const result = paymentResult(existing, quote);
+      if (store) await saveListing(store, result);
+      return send(200, result);
+    }
+    if (store) {
+      const userId = await deps.memberIdFromRequest(store, req);
+      await reserveOrder(store, quote, userId);
     }
     if (!inFlight.has(quote.orderId)) {
       const task = createOrder(quote, headers).finally(() => inFlight.delete(quote.orderId));
       inFlight.set(quote.orderId, task);
     }
-    return send(200, await inFlight.get(quote.orderId));
+    let result;
+    try { result = await inFlight.get(quote.orderId); }
+    catch (error) {
+      // Kesin olarak oluşturulamadıysa ayrılan stoğu hemen bırak; sonucu belirsizse süre dolunca bırakılır.
+      if (store && error instanceof CheckoutError && ['shopier_permission_denied', 'lookup_limit_reached', 'order_amount_mismatch', 'unexpected_shopier_response'].includes(error.message)) {
+        await store.rpc('keyora_cancel_order', { p_id: quote.orderId, p_note: 'Ödeme bağlantısı oluşturulamadı: ' + error.message }).then(() => {}, () => {});
+      }
+      throw error;
+    }
+    if (store) await saveListing(store, result);
+    return send(200, result);
   } catch (error) {
+    if (error instanceof StoreError) return send(error.status, { error: error.message, ...error.extra });
     return send(error instanceof CheckoutError ? error.status : 400, { error: error instanceof CheckoutError ? error.message : 'invalid_request' });
+  }
+}
+
+// İlan kimliği kaydedilemezse ödeme yine alınabilir; webhook siparişi ilan başlığındaki numarayla eşleştirir.
+async function saveListing(store, result) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { await attachListing(store, result.orderId, result.productId, result.paymentUrl); return; } catch { /* tekrar dene */ }
   }
 }

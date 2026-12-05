@@ -20,11 +20,11 @@ Tarayıcı, oluşturma isteğinden önce siparişi localStorage'a kaydeder. Yan�
 
 ## Sınırlar
 
-Bu sürüm ödeme bağlantısı oluşturur; ödeme webhook'u, otomatik ödendi onayı, kalıcı site sipariş veritabanı ve gerçek ürün stok rezervasyonu içermez. Sipariş/ödeme takibi Shopier panelinden yapılmalıdır. Mevcut katalogdaki örnek özellik ve stok bilgileri, satışa açılacak gerçek bilgilerle ayrıca güncellenmelidir.
+Supabase sunucu anahtarı tanımlıysa ödeme bağlantısından önce stok veritabanında ayrılır, sipariş `orders` tablosuna yazılır ve ödeme `/api/shopier/webhook` ile otomatik işlenir (bkz. `SIPARIS-STOK-KURULUM.md`). Tanımlı değilse bu adımlar atlanır ve takip Shopier panelinden yapılır. Mevcut katalogdaki örnek özellik ve stok bilgileri, satışa açılacak gerçek bilgilerle ayrıca güncellenmelidir.
 
-Tek süreç içindeki eşzamanlı aynı sipariş istekleri birleştirilir ve tekrar isteğinde Shopier ilanı aranır. Ayrı Vercel süreçlerinin aynı anda ilk oluşturmayı yapmasına karşı kalıcı dağıtık kilit yoktur; bu, küresel tam bir kez oluşturma garantisi değildir. Tarayıcı aynı anda iki istek yollamaz ve belirsiz isteği tekrar oluşturmaz. Kalıcı sipariş veritabanı eklendiğinde benzersiz orderId ve dağıtık kilit kullanılmalıdır.
+Tek süreç içindeki eşzamanlı aynı sipariş istekleri birleştirilir ve tekrar isteğinde Shopier ilanı aranır. Ayrı Vercel süreçlerinin aynı anda ilk oluşturmayı yapmasına karşı kalıcı dağıtık kilit yoktur; bu, küresel tam bir kez oluşturma garantisi değildir. Tarayıcı aynı anda iki istek yollamaz ve belirsiz isteği tekrar oluşturmaz. Sipariş veritabanı açıkken stok ayırma, sipariş numarası birincil anahtar olan tek bir veritabanı işleminde yapılır; aynı sipariş ikinci kez stok ayırmaz.
 
-İşlem başına kötüye kullanım sınırı tamamlayıcıdır; genel IP sınırı Vercel Firewall üzerinden ayrıca ayarlanmalıdır. Shopier POST isteklerinde otomatik retry yapılmaz. Ödenmemiş bağlantılar otomatik silinmez; ürün silme işlemi açık ödeme bağlantısını bozabileceği için ayrı bir yaşam döngüsü gerektirir.
+İşlem başına kötüye kullanım sınırı tamamlayıcıdır; genel IP sınırı Vercel Firewall üzerinden ayrıca ayarlanmalıdır. Shopier POST isteklerinde otomatik retry yapılmaz. Ödenmemiş bağlantılar 2 saat sonra süresi dolmuş sayılır; gece görevi veya paneldeki düğme stoğu bırakır ve Shopier ilanını siler. Süre dolduktan sonra yine de ödeme gelirse sipariş kaydedilir ve panelde uyarıyla gösterilir.
 
 ## Kontrol
 
