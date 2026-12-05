@@ -41,8 +41,11 @@ Vercel → Settings → Environment Variables bölümüne `SHOPIER_PAT` değişk
 
 Bu ilk aşama yalnızca sunucu tarafı API bağlantı iskeletidir; canlı Shopier hesabıyla doğrulanmış değildir. Önce `/api/shopier/products` endpoint'ini test edin. Ürün alanları veya API yanıt biçimi farklıysa endpoint uyarlanmalıdır. Mevcut K60 Mini satın alma bağlantısı doğrudan Shopier ürün sayfasına gider. Otomatik fiyat/stok eşitlemesi, webhook ile ödeme doğrulaması ve sipariş durumunun KEYORA içinde kaydı henüz etkin değildir.
 
+## Sipariş, stok ve yönetim
+Supabase'de sipariş kaydı, stok ayırma, Shopier webhook ile otomatik ödeme onayı, kargo takip numarası, üyeye özel "Siparişlerim" listesi, `/admin` yönetim paneli ve gerçekten kaydeden iletişim/bülten formları vardır. Kurulum adımları ve sınırlar: `SIPARIS-STOK-KURULUM.md`.
+
 ## Önemli sınırlamalar
-Bu proje hâlâ frontend demo + API hazırlık aşamasındadır. Sepet yalnızca bu tarayıcıdaki `localStorage` alanında saklanır. Shopier ödeme sayfası üzerinden satın alma yapılabilse de KEYORA tarafında gerçek sipariş veritabanı, müşteri hesabı, kargo otomasyonu veya webhook ile doğrulanmış ödeme kaydı henüz yoktur.
+Sepet bu tarayıcının `localStorage` alanında saklanır. Para iadesi ve anlaşmalı kargo oluşturma Shopier panelinden yapılır. Ürün görselleri, teknik özellikler ve değerlendirmeler hâlâ örnek veridir. Mesafeli satış sözleşmesi ve KVKK aydınlatma metni satıcı bilgileriyle ayrıca hazırlanmalıdır.
 
 ## Güvenlik ve kalite notu
 `SECURITY-REPORT.md` mevcut mimari sınırlarını, `QUALITY-REPORT.md` bu revizyonda yapılan düzeltmeleri ve gerçekten çalıştırılabilen kontrolleri açıklar. Otomatik statik kontroller, gerçek tarayıcı uçtan uca testinin veya canlı sistem güvenlik testinin yerine geçmez.

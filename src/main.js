@@ -3,13 +3,33 @@ import './account.css';
 import { products } from '../lib/catalog.js';
 import { beginCheckout, checkoutMarkup } from './shopier-checkout.js';
 import { accountLabel, accountMarkup, initAccount, memberAction, submitMember } from './account.js';
+import { adminMarkup, initAdmin, adminClick, adminSubmit, adminChange } from './admin.js';
 
 const shopierProductLinks = {};
 
 
 
 const categories = ['Tümü','Klavyeler','Mouse','Mousepad','Kulaklık','Aksesuarlar'];
-const state = { category:'Tümü', query:'', sort:'featured', filter:'', cart:loadCart(), page:'home', selected:null, mobileMenu:false, toast:'' };
+const state = { category:'Tümü', query:'', sort:'featured', filter:'', cart:loadCart(), page:'home', selected:null, mobileMenu:false, toast:'', stock:null };
+const ROUTES = ['catalog','checkout','account','about','faq','contact','shipping','privacy','terms','success','admin'];
+// Stok bilgisi alınamazsa (null) site sınır koymadan çalışır; kesin kontrol ödeme adımında sunucuda yapılır.
+const available = id => state.stock ? Math.max(0, Number(state.stock[id] ?? 0)) : Infinity;
+const inCart = id => state.cart.filter(x=>x.id===id).reduce((n,x)=>n+x.qty,0);
+async function loadStock(){
+ try {
+   const response = await fetch('/api/inventory', { signal: AbortSignal.timeout(8000) });
+   if(!response.ok) return;
+   const data = await response.json();
+   if(data && typeof data.stock === 'object'){ state.stock = data.stock; if(['home','catalog'].includes(state.page) || state.selected) render(); }
+ } catch { /* stok servisi yoksa sessizce devam */ }
+}
+function stockNote(id){
+ const n = available(id);
+ if(n===Infinity) return '';
+ if(n<=0) return '<p class="stock-note out">Stokta yok</p>';
+ if(n<=5) return `<p class="stock-note low">Son ${n} ürün</p>`;
+ return '<p class="stock-note">Stokta</p>';
+}
 const app = document.querySelector('#app');
 const money = n => new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY',maximumFractionDigits:0}).format(n);
 function loadCart(){ try { const raw=JSON.parse(localStorage.getItem('keyora-cart') || '[]'); return Array.isArray(raw) ? raw.filter(x=>x && products.some(p=>p.id===x.id) && Number.isInteger(x.qty) && x.qty>0 && Number.isFinite(x.price)).map(x=>({...x,qty:Math.min(99,x.qty),price:products.find(p=>p.id===x.id).price})) : []; } catch { return []; } }
@@ -61,11 +81,11 @@ function artSvg(p, small=false){
 }
 function productCard(p){
   return `<article class="product-card">
-    <button class="product-art" data-open="${p.id}" aria-label="${escapeHtml(p.name)} detaylarını görüntüle">${artSvg(p)}${p.badge?`<span class="badge">${escapeHtml(p.badge)}</span>`:''}<span class="quick-view">Hızlı incele <span>↗</span></span></button>
+    <button class="product-art" data-open="${p.id}" aria-label="${escapeHtml(p.name)} detaylarını görüntüle">${artSvg(p)}${available(p.id)<=0?'<span class="badge badge-out">Tükendi</span>':p.badge?`<span class="badge">${escapeHtml(p.badge)}</span>`:''}<span class="quick-view">Hızlı incele <span>↗</span></span></button>
     <div class="product-meta"><span>${escapeHtml(p.category)}</span><span class="rating">★ ${p.rating} <i>(${p.reviews})</i></span></div>
     <button class="product-title" data-open="${p.id}">${escapeHtml(p.name)}</button>
     <p class="product-subtitle">${escapeHtml(p.type)}</p>
-    <div class="product-bottom"><div class="price">${money(p.price)} ${p.oldPrice?`<del>${money(p.oldPrice)}</del>`:''}</div><button class="add-mini" data-add="${p.id}" aria-label="${escapeHtml(p.name)} sepete ekle">+</button></div>
+    <div class="product-bottom"><div class="price">${money(p.price)} ${p.oldPrice?`<del>${money(p.oldPrice)}</del>`:''}</div>${available(p.id)<=0?`<button class="add-mini sold-out" disabled aria-label="${escapeHtml(p.name)} stokta yok">—</button>`:`<button class="add-mini" data-add="${p.id}" aria-label="${escapeHtml(p.name)} sepete ekle">+</button>`}</div>
   </article>`;
 }
 function header(){
@@ -79,7 +99,7 @@ function header(){
   </header>`;
 }
 function footer(){
- return `<footer class="footer"><div class="footer-main"><div><a class="brand footer-brand" href="/" data-page="home"><span class="brand-mark">K</span><span>KEYORA<span class="brand-period">.</span></span></a><p class="footer-p">Teknoloji, kendi ritminde.<br>Her ayrıntı bir amaca hizmet eder.</p><div class="socials"><span>ig</span><span>𝕏</span><span>▶</span></div></div><div><h4>Keşfet</h4>${categories.slice(1).map(c=>`<button data-category="${c}">${c}</button>`).join('')}</div><div><h4>Destek</h4><button data-page="faq">Sıkça sorulanlar</button><button data-page="shipping">Teslimat & iade</button><button data-page="contact">İletişim</button></div><div><h4>KEYORA notları</h4><p class="footer-p">Yeni ürünler ve masaüstü fikirleri. Gürültüsüz, arada bir.</p><form id="newsletter" class="newsletter"><label class="sr-only" for="news-email">E-posta adresin</label><input id="news-email" type="email" placeholder="E-posta adresin" required><button aria-label="Bültene kaydol">↗</button></form><small class="muted">Demo bülten formudur; veri gönderilmez.</small></div></div><div class="footer-bottom"><span>© 2026 KEYORA Studio. Eğitim projesi.</span><div><button data-page="privacy">Gizlilik</button><button data-page="terms">Koşullar</button></div><span class="footer-status"><i></i> Arayüz hazır</span></div></footer>`;
+ return `<footer class="footer"><div class="footer-main"><div><a class="brand footer-brand" href="/" data-page="home"><span class="brand-mark">K</span><span>KEYORA<span class="brand-period">.</span></span></a><p class="footer-p">Teknoloji, kendi ritminde.<br>Her ayrıntı bir amaca hizmet eder.</p><div class="socials"><span>ig</span><span>𝕏</span><span>▶</span></div></div><div><h4>Keşfet</h4>${categories.slice(1).map(c=>`<button data-category="${c}">${c}</button>`).join('')}</div><div><h4>Destek</h4><button data-page="faq">Sıkça sorulanlar</button><button data-page="shipping">Teslimat & iade</button><button data-page="contact">İletişim</button></div><div><h4>KEYORA notları</h4><p class="footer-p">Yeni ürünler ve masaüstü fikirleri. Gürültüsüz, arada bir.</p><form id="newsletter" class="newsletter"><label class="sr-only" for="news-email">E-posta adresin</label><input id="news-email" name="email" type="email" maxlength="254" placeholder="E-posta adresin" required><input class="hp-field" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button aria-label="Bültene kaydol">↗</button><label class="consent-check"><input type="checkbox" name="consent" required> Yeni ürün ve kampanya e-postaları almayı kabul ediyorum.</label></form><small class="muted">İstediğin zaman abonelikten çıkabilirsin.</small></div></div><div class="footer-bottom"><span>© 2026 KEYORA Studio. Eğitim projesi.</span><div><button data-page="privacy">Gizlilik</button><button data-page="terms">Koşullar</button></div><span class="footer-status"><i></i> Arayüz hazır</span></div></footer>`;
 }
 function home(){
  const featured = products.filter(p=>['k1','m1','h1','p1'].includes(p.id));
@@ -89,7 +109,7 @@ function home(){
  <section class="section featured-section" id="featured"><div class="section-heading"><div><div class="eyebrow">SEÇİLMİŞ PARÇALAR</div><h2>İlk bakışta <em>favoriler.</em></h2></div><button class="text-link" data-action="shop">Tüm ürünler <span>→</span></button></div><div class="product-grid">${featured.map(productCard).join('')}</div></section>
  <section class="manifesto"><div class="manifesto-art">${artSvg(products[5])}<span class="manifesto-stamp">MOVE<br>WITH<br>INTENT</span></div><div class="manifesto-copy"><div class="eyebrow"><span class="eyebrow-line"></span> KEYORA YAKLAŞIMI</div><h2>Fazlası değil.<br><em>Doğrusu.</em></h2><p>İyi bir masaüstü, en çok özelliğe sahip olan değil; her parçası senin çalışma biçimine uyan düzendir. KEYORA, dikkati dağıtanı azaltıp deneyimi öne çıkaran ürünler fikri üzerine kuruldu.</p><button class="btn btn-dark" data-page="about">Marka hikâyesi <span>↗</span></button><div class="manifesto-number">K / 001</div></div></section>
  <section class="section all-products-preview"><div class="section-heading"><div><div class="eyebrow">TAM KOLEKSİYON</div><h2>İşine yarayan <em>teknoloji.</em></h2></div><p>Farklı alışkanlıklar için farklı çözümler.</p></div><div class="mini-category-row">${categories.slice(1).map(c=>`<button class="pill ${state.category===c?'selected':''}" data-category="${c}">${c}<span>↗</span></button>`).join('')}</div><div class="product-grid">${products.slice(4,8).map(productCard).join('')}</div><div class="center-action"><button class="btn btn-outline" data-action="shop">Tüm 18 ürünü keşfet <span>→</span></button></div></section>
- <section class="newsletter-band"><div><div class="eyebrow">KEYORA NOTLARI</div><h2>Masanın başından<br><em>iyi haberler.</em></h2></div><p>Yeni ürünler, masaüstü fikirleri ve tasarım notları. Sadece gerektiğinde.</p><form id="newsletter-band" class="newsletter newsletter-large"><label class="sr-only" for="news-email-2">E-posta adresin</label><input id="news-email-2" type="email" placeholder="E-posta adresin" required><button aria-label="Bültene kaydol">↗</button></form><small>Bu eğitim demosunda e-posta adresin gönderilmez veya kaydedilmez.</small></section></main>`;
+ <section class="newsletter-band"><div><div class="eyebrow">KEYORA NOTLARI</div><h2>Masanın başından<br><em>iyi haberler.</em></h2></div><p>Yeni ürünler, masaüstü fikirleri ve tasarım notları. Sadece gerektiğinde.</p><form id="newsletter-band" class="newsletter newsletter-large"><label class="sr-only" for="news-email-2">E-posta adresin</label><input id="news-email-2" name="email" type="email" maxlength="254" placeholder="E-posta adresin" required><input class="hp-field" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button aria-label="Bültene kaydol">↗</button><label class="consent-check"><input type="checkbox" name="consent" required> Yeni ürün ve kampanya e-postaları almayı kabul ediyorum.</label></form><small>E-posta adresin yalnızca KEYORA notları için kullanılır; istediğin zaman abonelikten çıkabilirsin.</small></section></main>`;
 }
 function catalog(){
  let list=products.filter(p=>(state.category==='Tümü'||p.category===state.category)&&(`${p.name} ${p.type} ${p.desc} ${p.category}`).toLocaleLowerCase('tr-TR').includes(state.query.toLocaleLowerCase('tr-TR')));
@@ -103,19 +123,19 @@ function contentPage(page){
  const pages={
  about:['Markanın fikri.','Teknoloji, kendi ritminde.','KEYORA; daha fazla özellikten çok, doğru düşünülmüş ayrıntılara inanan kurgusal bir teknoloji markasıdır. Bu eğitim projesi; klavye, mouse, ses ve masaüstü aksesuarlarını ortak bir tasarım dili altında bir araya getirir. Ürünler, fiyatlar ve marka bilgileri demo amaçlıdır.'],
  faq:['YARDIM MERKEZİ','Aklındaki sorular.','Sepet ve Shopier ödeme bağlantısı hakkında sık sorulan sorular.'],
- shipping:['BİLGİLENDİRME','Teslimat & iade.','Bu proje demo amaçlıdır. Gerçek kargo gönderimi, iade işlemi veya sipariş takibi yapılmaz. Canlı mağaza kurulurken teslimat süreleri, iade şartları ve tüketici mevzuatı işletmenin gerçek süreçlerine göre düzenlenmelidir.'],
- contact:['BİZE ULAŞ','Bir fikrin mi var?','Bu demo sitesinde gerçek bir iletişim kanalı bulunmamaktadır. İletişim formu gönderim yapmaz ve kişisel verileri saklamaz.'],
- privacy:['YASAL BİLGİ','Gizlilik yaklaşımı.','KEYORA kart bilgisi toplamaz. Ödeme ve teslimat bilgileri Shopier üzerinde alınır. Üyelik oluşturduğunda ad soyad, e-posta ve kayıt tarihi hesabın için Supabase altyapısında saklanır. Şifreler kimlik doğrulama servisi tarafından korunur; site yönetimi şifreni görüntüleyemez. Oturum bilgisi bu tarayıcıda saklanır. Sepet ve ödeme bağlantısı bu tarayıcıda saklanır; bağlantı oluşturulurken ürün kodları, adetler ve seçilen varyasyonlar sunucuya gönderilir. Gerçek bir mağaza için gizlilik metni, çerez yönetimi ve veri işleme süreçleri ayrıca tasarlanmalıdır.'],
+ shipping:['BİLGİLENDİRME','Teslimat & iade.','Ödemen Shopier üzerinden onaylandığında siparişin hazırlanmaya başlar. Kargoya verildiğinde kargo firması ve takip numarası Hesabım › Siparişlerim bölümünde görünür; Shopier de sipariş bilgilerini e-postayla iletir. 2.500 TL ve üzeri siparişlerde kargo ücretsizdir, altındaki siparişlere 99 TL kargo eklenir. İade veya değişim için İletişim sayfasından sipariş numaranla bize yazabilirsin; mesafeli satışlardaki yasal cayma hakkın saklıdır.'],
+ contact:['BİZE ULAŞ','Bir fikrin mi var?','Sipariş, iade veya ürünlerle ilgili sorularını aşağıdaki formdan gönder. Mesajın doğrudan KEYORA yönetim paneline düşer.'],
+ privacy:['YASAL BİLGİ','Gizlilik yaklaşımı.','KEYORA kart bilgisi toplamaz. Ödeme ve teslimat bilgileri Shopier üzerinde alınır. Üyelik oluşturduğunda ad soyad, e-posta ve kayıt tarihi hesabın için Supabase altyapısında saklanır. Şifreler kimlik doğrulama servisi tarafından korunur; site yönetimi şifreni görüntüleyemez. Oturum bilgisi bu tarayıcıda saklanır. Sepet bu tarayıcıda saklanır. Ödeme bağlantısı oluşturulduğunda sipariş numarası, ürün kodları, adetler, seçilen varyasyonlar ve tutar sipariş kaydı olarak saklanır; giriş yaptıysan sipariş hesabına bağlanır. Teslimat adresin KEYORA’da değil Shopier’de tutulur. İletişim formuna yazdığın ad, e-posta ve mesaj yalnızca sana dönüş yapmak için; bülten için verdiğin e-posta ve onay kaydı yalnızca KEYORA notlarını göndermek için saklanır.'],
  terms:['YASAL BİLGİ','Kullanım koşulları.','KEYORA bu proje kapsamında kurgusal bir markadır. Ürünler, stoklar, fiyatlar, değerlendirmeler ve kampanyalar demo verileridir; gerçek satış teklifi oluşturmaz.']
  };
  const [eyebrow,title,desc]=pages[page]||pages.about;
- if(page==='faq') return `<main class="content-page"><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p class="content-lead">${desc}</p><div class="faq-list">${[['Ürünler gerçek mi?','Ürün adları, teknik özellikler ve fiyatlar proje demosu için kurgulanmıştır.'],['Ödemeyi nasıl yaparım?','Sepetten ödeme adımına geçip Shopier ile öde düğmesine basın. Siparişe özel bağlantı oluşturulur; ödeme ve teslimat bilgileri Shopier üzerinde tamamlanır.'],['Sepetim nerede saklanıyor?','Sepet, bu tarayıcıda localStorage içinde saklanır. Tarayıcı verilerini temizlerseniz silinebilir.'],['Fiyatlar nasıl belirleniyor?','Fiyatlar, katalog ve arayüz işlevlerini göstermek amacıyla örnek olarak belirlenmiştir.'],['Ürün varyasyonları çalışıyor mu?','Demo uygulamada ürün detayından renk, bağlantı ve ilgili seçenekler seçilebilir.'],['Kişisel bilgilerim gönderiliyor mu?','Bu statik demo iletişim veya bülten formu verilerini sunucuya göndermez.']].map(([q,a])=>`<details><summary>${q}<span>＋</span></summary><p>${a}</p></details>`).join('')}</div></main>`;
- if(page==='contact') return `<main class="content-page"><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p class="content-lead">${desc}</p><form class="contact-form" id="contact-form"><label>Adın<input required maxlength="80" placeholder="Ad soyad"></label><label>E-posta<input type="email" required maxlength="120" placeholder="ornek@eposta.com"></label><label>Mesajın<textarea required maxlength="1000" rows="5" placeholder="Bize ne anlatmak istersin?"></textarea></label><button class="btn btn-primary">Demo formu dene <span>↗</span></button><small>Form sadece arayüz demosudur; bilgiler hiçbir yere gönderilmez.</small></form></main>`;
+ if(page==='faq') return `<main class="content-page"><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p class="content-lead">${desc}</p><div class="faq-list">${[['Ürünler gerçek mi?','Ürün adları, teknik özellikler ve fiyatlar proje demosu için kurgulanmıştır.'],['Ödemeyi nasıl yaparım?','Sepetten ödeme adımına geçip Shopier ile öde düğmesine basın. Siparişe özel bağlantı oluşturulur; ödeme ve teslimat bilgileri Shopier üzerinde tamamlanır.'],['Sepetim nerede saklanıyor?','Sepet, bu tarayıcıda localStorage içinde saklanır. Tarayıcı verilerini temizlerseniz silinebilir.'],['Fiyatlar nasıl belirleniyor?','Fiyatlar, katalog ve arayüz işlevlerini göstermek amacıyla örnek olarak belirlenmiştir.'],['Ürün varyasyonları çalışıyor mu?','Demo uygulamada ürün detayından renk, bağlantı ve ilgili seçenekler seçilebilir.'],['Siparişimi nasıl takip ederim?','Giriş yapmışken sipariş verdiysen Hesabım › Siparişlerim bölümünde ödeme durumunu ve kargo takip numarasını görebilirsin. Shopier de sipariş bilgilerini e-postayla gönderir.'],['Stokta olmayan ürünü alabilir miyim?','Hayır. Stok bilgisi sitede gösterilir ve ödeme bağlantısı oluşturulurken sunucuda yeniden kontrol edilir. Ödenmeyen siparişler için ayrılan ürünler 2 saat sonra tekrar satışa açılır.'],['Kişisel bilgilerim nasıl kullanılıyor?','Kart ve adres bilgilerin Shopier’de kalır. İletişim formu ve bülten için verdiğin bilgiler yalnızca o amaçla saklanır; ayrıntılar Gizlilik sayfasındadır.']].map(([q,a])=>`<details><summary>${q}<span>＋</span></summary><p>${a}</p></details>`).join('')}</div></main>`;
+ if(page==='contact') return `<main class="content-page"><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p class="content-lead">${desc}</p><form class="contact-form" id="contact-form"><label>Adın<input name="name" required minlength="2" maxlength="80" placeholder="Ad soyad" autocomplete="name"></label><label>E-posta<input name="email" type="email" required maxlength="254" placeholder="ornek@eposta.com" autocomplete="email"></label><label>Mesajın<textarea name="message" required minlength="10" maxlength="2000" rows="5" placeholder="Bize ne anlatmak istersin? Bir siparişle ilgiliyse sipariş numaranı da yaz."></textarea></label><input class="hp-field" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button type="submit" class="btn btn-primary">Mesajı gönder <span>↗</span></button><small>Adın, e-posta adresin ve mesajın yalnızca sana dönüş yapmak için saklanır.</small></form></main>`;
  return `<main class="content-page"><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p class="content-lead">${desc}</p><div class="content-rule"></div><button class="btn btn-primary" data-action="shop">Ürünleri keşfet <span>↗</span></button></main>`;
 }
 function detailModal(p){
  if(!p) return '';
- return `<div class="modal-backdrop" data-action="close-modal"><section class="product-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(p.name)} ürün detayları"><button class="modal-close" data-action="close-modal" aria-label="Kapat">×</button><div class="modal-art">${artSvg(p)}</div><div class="modal-info"><div class="eyebrow">${escapeHtml(p.category)} / ${escapeHtml(p.id.toUpperCase())}</div><h2>${escapeHtml(p.name)}</h2><p class="modal-type">${escapeHtml(p.type)}</p><div class="modal-rating">★ ${p.rating} <span>(${p.reviews} demo değerlendirme)</span></div><div class="modal-price">${money(p.price)} ${p.oldPrice?`<del>${money(p.oldPrice)}</del>`:''}</div><p class="modal-desc">${escapeHtml(p.desc)}</p>${p.colors?`<div class="variant-group"><label>Renk <b id="color-value">${escapeHtml(p.colors[0])}</b></label><div class="swatches">${p.colors.map((c,i)=>`<button class="swatch ${i===0?'chosen':''}" data-color="${escapeHtml(c)}" aria-label="${escapeHtml(c)}" title="${escapeHtml(c)}"><span style="background:${({'Obsidyen':'#252929','Kırık Beyaz':'#e8e4da','Grafit':'#666d69','Gece Siyahı':'#1a1c1b','Buz':'#dfe8e6','Titanyum':'#aaaeb0','Krem':'#d8cbb4','Siyah':'#202321','Beyaz':'#f2f0e9','Lavanta':'#b8a4d5','Kum':'#cbb79c','Adaçayı':'#9caf9d','Onyx':'#252827','Toprak':'#a77b61','Lime':'#c9fb55','Gece':'#222524','Sis':'#aeb7b3','Kömür':'#303431','Grafit':'#656b67','Krem / Siyah':'#d8cbb4','Lime / Siyah':'#c9fb55'}[c]||'#a0aaa3')}"></span></button>`).join('')}</div></div>`:''}${p.switches?`<div class="variant-group"><label>Switch <b id="switch-value">${p.switches[0]}</b></label><div class="option-row">${p.switches.map((s,i)=>`<button class="option-chip ${i===0?'chosen':''}" data-switch="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('')}</div></div>`:''}${p.connection?`<div class="variant-group"><label>Bağlantı <b id="connection-value">${escapeHtml(p.connection[0])}</b></label><div class="option-row">${p.connection.map((s,i)=>`<button class="option-chip ${i===0?'chosen':''}" data-connection="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('')}</div></div>`:''}<div class="modal-actions"><div class="qty-control"><button data-qty="-1" aria-label="Adedi azalt">−</button><span id="detail-qty">1</span><button data-qty="1" aria-label="Adedi artır">＋</button></div><button class="btn btn-primary add-detail" data-add="${p.id}">Sepete ekle <span>↗</span></button></div>${shopierProductLinks[p.id]?`<a class="btn btn-outline shopier-buy" href="${shopierProductLinks[p.id]}" target="_blank" rel="noopener noreferrer">Shopier'de satın al · ${money(p.price)} <span>↗</span></a><p class="shopier-note">Ödeme ve sipariş işlemleri Shopier üzerinden yapılır. Kargo ve son tutarı ödeme öncesinde kontrol et.</p>`:''}<div class="modal-assurance"><span>◇ Demo ürün bilgisi</span><span>⌁ Demo varyasyonları</span></div><div class="spec-list"><h3>Teknik özellikler</h3>${p.specs.map(([k,v])=>`<div><span>${escapeHtml(k)}</span><b>${escapeHtml(v)}</b></div>`).join('')}</div><p class="demo-disclaimer">Ürün özellikleri, değerlendirmeler ve stok bilgileri eğitim projesi için hazırlanmış demo içerikleridir.</p></div></section></div>`;
+ return `<div class="modal-backdrop" data-action="close-modal"><section class="product-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(p.name)} ürün detayları"><button class="modal-close" data-action="close-modal" aria-label="Kapat">×</button><div class="modal-art">${artSvg(p)}</div><div class="modal-info"><div class="eyebrow">${escapeHtml(p.category)} / ${escapeHtml(p.id.toUpperCase())}</div><h2>${escapeHtml(p.name)}</h2><p class="modal-type">${escapeHtml(p.type)}</p><div class="modal-rating">★ ${p.rating} <span>(${p.reviews} demo değerlendirme)</span></div><div class="modal-price">${money(p.price)} ${p.oldPrice?`<del>${money(p.oldPrice)}</del>`:''}</div><p class="modal-desc">${escapeHtml(p.desc)}</p>${p.colors?`<div class="variant-group"><label>Renk <b id="color-value">${escapeHtml(p.colors[0])}</b></label><div class="swatches">${p.colors.map((c,i)=>`<button class="swatch ${i===0?'chosen':''}" data-color="${escapeHtml(c)}" aria-label="${escapeHtml(c)}" title="${escapeHtml(c)}"><span style="background:${({'Obsidyen':'#252929','Kırık Beyaz':'#e8e4da','Grafit':'#666d69','Gece Siyahı':'#1a1c1b','Buz':'#dfe8e6','Titanyum':'#aaaeb0','Krem':'#d8cbb4','Siyah':'#202321','Beyaz':'#f2f0e9','Lavanta':'#b8a4d5','Kum':'#cbb79c','Adaçayı':'#9caf9d','Onyx':'#252827','Toprak':'#a77b61','Lime':'#c9fb55','Gece':'#222524','Sis':'#aeb7b3','Kömür':'#303431','Grafit':'#656b67','Krem / Siyah':'#d8cbb4','Lime / Siyah':'#c9fb55'}[c]||'#a0aaa3')}"></span></button>`).join('')}</div></div>`:''}${p.switches?`<div class="variant-group"><label>Switch <b id="switch-value">${p.switches[0]}</b></label><div class="option-row">${p.switches.map((s,i)=>`<button class="option-chip ${i===0?'chosen':''}" data-switch="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('')}</div></div>`:''}${p.connection?`<div class="variant-group"><label>Bağlantı <b id="connection-value">${escapeHtml(p.connection[0])}</b></label><div class="option-row">${p.connection.map((s,i)=>`<button class="option-chip ${i===0?'chosen':''}" data-connection="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('')}</div></div>`:''}${stockNote(p.id)}<div class="modal-actions"><div class="qty-control"><button data-qty="-1" aria-label="Adedi azalt">−</button><span id="detail-qty">1</span><button data-qty="1" aria-label="Adedi artır">＋</button></div>${available(p.id)<=0?'<button class="btn btn-primary add-detail" disabled>Stokta yok</button>':`<button class="btn btn-primary add-detail" data-add="${p.id}">Sepete ekle <span>↗</span></button>`}</div>${shopierProductLinks[p.id]?`<a class="btn btn-outline shopier-buy" href="${shopierProductLinks[p.id]}" target="_blank" rel="noopener noreferrer">Shopier'de satın al · ${money(p.price)} <span>↗</span></a><p class="shopier-note">Ödeme ve sipariş işlemleri Shopier üzerinden yapılır. Kargo ve son tutarı ödeme öncesinde kontrol et.</p>`:''}<div class="modal-assurance"><span>◇ Demo ürün bilgisi</span><span>⌁ Demo varyasyonları</span></div><div class="spec-list"><h3>Teknik özellikler</h3>${p.specs.map(([k,v])=>`<div><span>${escapeHtml(k)}</span><b>${escapeHtml(v)}</b></div>`).join('')}</div><p class="demo-disclaimer">Ürün özellikleri, değerlendirmeler ve stok bilgileri eğitim projesi için hazırlanmış demo içerikleridir.</p></div></section></div>`;
 }
 function cartDrawer(){
  const total=state.cart.reduce((sum,item)=>sum+item.price*item.qty,0);
@@ -133,6 +153,7 @@ function render(){
  else if(state.page==='catalog') pageHtml=catalog();
  else if(state.page==='checkout') pageHtml=checkoutPage();
  else if(state.page==='account') pageHtml=accountMarkup();
+ else if(state.page==='admin') pageHtml=adminMarkup();
  else if(state.page==='404') pageHtml=notFound();
  else pageHtml=contentPage(state.page);
  app.innerHTML=header()+pageHtml+footer()+(state.selected?detailModal(products.find(p=>p.id===state.selected)): '')+(state.page==='cart'?cartDrawer():'')+(state.toast?`<div class="toast" role="status"><span>✓</span>${escapeHtml(state.toast)}</div>`:'');
@@ -188,22 +209,46 @@ function showCatalog(category='Tümü'){
 function showToast(msg){
  state.toast=msg;render();setTimeout(()=>{state.toast='';render()},2200);
 }
+const formErrors = {
+ invalid_email:'Geçerli bir e-posta adresi yaz.', invalid_name:'Adın 2–80 karakter olmalı.', invalid_message:'Mesajın 10–2000 karakter olmalı.',
+ consent_required:'Bülten için onay kutusunu işaretlemelisin.', try_later:'Çok fazla deneme yapıldı. Biraz sonra tekrar dene.',
+};
+async function sendForm(form,type){
+ if(form.dataset.busy)return;
+ const data=Object.fromEntries(new FormData(form));
+ const body=type==='newsletter'?{type,email:data.email||'',consent:data.consent==='on',website:data.website||''}:{type,name:data.name||'',email:data.email||'',message:data.message||'',website:data.website||''};
+ const button=form.querySelector('button[type="submit"],button:not([type])');
+ form.dataset.busy='1'; if(button)button.disabled=true;
+ try{
+   const response=await fetch('/api/forms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok) throw new Error(result.error||'failed');
+   form.reset();
+   showToast(type==='newsletter'?'Bültene kaydoldun. Teşekkürler!':'Mesajın bize ulaştı. En kısa sürede dönüş yapacağız.');
+ }catch(error){
+   showToast(formErrors[error.message]||'Gönderilemedi. Bağlantını kontrol edip tekrar dene.');
+ }finally{delete form.dataset.busy; if(button)button.disabled=false;}
+}
 function addToCart(id){
  const p=products.find(x=>x.id===id); if(!p)return;
  const color=document.querySelector('.swatch.chosen')?.dataset.color||p.colors?.[0]||'Standart';
  const connection=document.querySelector('.option-chip[data-connection].chosen')?.dataset.connection||p.connection?.[0]||'';
  const sw=document.querySelector('.option-chip[data-switch].chosen')?.dataset.switch||p.switches?.[0]||'';
- const qty=Number(document.querySelector('#detail-qty')?.textContent||1);
+ let qty=Number(document.querySelector('#detail-qty')?.textContent||1);
+ const room=available(id)-inCart(id);
+ if(room<=0){showToast(available(id)<=0?`${p.name} şu anda stokta yok`:`Stoktaki tüm ${p.name} ürünleri zaten sepetinde`);return;}
+ let capped=false; if(qty>room){qty=room;capped=true;}
  const key=`${id}|${color}|${connection}|${sw}`;
  const existing=state.cart.find(x=>x.key===key);
  if(existing) existing.qty+=qty;
  else state.cart.push({key,id,color,connection,sw,price:p.price,qty});
- saveCart();state.selected=null;state.toast=`${p.name} sepete eklendi`;render();setTimeout(()=>{state.toast='';render()},2200);
+ saveCart();state.selected=null;state.toast=capped?`Stokta ${available(id)} adet var; sepetin buna göre güncellendi`:`${p.name} sepete eklendi`;render();setTimeout(()=>{state.toast='';render()},2200);
 }
 app.addEventListener('click',e=>{
  const el=e.target.closest('button,a,[data-action],[data-open],[data-add],[data-category],[data-page],[data-qty],[data-cartqty],[data-remove],[data-color],[data-switch],[data-connection]');
  if(!el)return;
  if(el.dataset.member){memberAction(el.dataset.member);return;}
+ if(el.dataset.admin){adminClick(el);return;}
  // Close overlays only when the backdrop itself is clicked; clicks inside the dialog remain interactive.
  if((el.classList.contains('modal-backdrop') || el.classList.contains('drawer-backdrop')) && e.target !== el)return;
  if(el.dataset.open){state.selected=el.dataset.open;render();return;}
@@ -214,7 +259,7 @@ app.addEventListener('click',e=>{
  if(el.dataset.switch){document.querySelectorAll('[data-switch]').forEach(x=>x.classList.toggle('chosen',x===el));const label=document.querySelector('#switch-value');if(label)label.textContent=el.dataset.switch;return;}
  if(el.dataset.connection){document.querySelectorAll('[data-connection]').forEach(x=>x.classList.toggle('chosen',x===el));const label=document.querySelector('#connection-value');if(label)label.textContent=el.dataset.connection;return;}
  if(el.dataset.qty){const q=document.querySelector('#detail-qty');if(q)q.textContent=Math.max(1,Math.min(10,Number(q.textContent)+Number(el.dataset.qty)));return;}
- if(el.dataset.cartqty!==undefined){const item=state.cart[Number(el.dataset.cartqty)];if(item){item.qty=Math.min(99,item.qty+Number(el.dataset.delta));if(item.qty<=0)state.cart.splice(Number(el.dataset.cartqty),1);saveCart();render();}return;}
+ if(el.dataset.cartqty!==undefined){const item=state.cart[Number(el.dataset.cartqty)];if(item){if(Number(el.dataset.delta)>0&&inCart(item.id)>=available(item.id)){showToast(`Stokta ${available(item.id)} adet var`);return;}item.qty=Math.min(99,item.qty+Number(el.dataset.delta));if(item.qty<=0)state.cart.splice(Number(el.dataset.cartqty),1);saveCart();render();}return;}
  if(el.dataset.remove!==undefined){state.cart.splice(Number(el.dataset.remove),1);saveCart();render();return;}
  const action=el.dataset.action;
  if(action==='shop'){showCatalog('Tümü');}
@@ -228,6 +273,7 @@ app.addEventListener('click',e=>{
  else if(action==='checkout'){if(!state.cart.length){showCatalog('Tümü');return;}navigate('checkout');}
 });
 app.addEventListener('change',e=>{
+ if(e.target.closest?.('.admin-page')){adminChange(e.target);return;}
  if(e.target.id==='sort'){state.sort=e.target.value;render();}
  if(e.target.id==='discount-filter'){state.filter=e.target.checked?'discount':'';render();}
 });
@@ -245,8 +291,9 @@ app.addEventListener('submit',e=>{
  else if(e.target.id==='checkout-form'){
    beginCheckout(e.target, state.cart, showToast);
  }
- else if(e.target.id==='contact-form'){showToast('Demo formu doğrulandı; veri gönderilmedi.');e.target.reset();}
- else if(e.target.id==='newsletter'||e.target.id==='newsletter-band'){showToast('Bu demo bülteni veri kaydetmez.');e.target.reset();}
+ else if(e.target.id==='contact-form'){sendForm(e.target,'contact');}
+ else if(e.target.id==='newsletter'||e.target.id==='newsletter-band'){sendForm(e.target,'newsletter');}
+ else if(e.target.id?.startsWith('admin-')){adminSubmit(e.target);}
 });
 
 window.addEventListener('keydown',e=>{
@@ -260,16 +307,18 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('popstate',()=>{
  const path=location.pathname.replace(/^\/|\/$/g,'');
  if(!path)state.page='home';
- else if(path==='catalog'||path==='checkout'||path==='account'||path==='about'||path==='faq'||path==='contact'||path==='shipping'||path==='privacy'||path==='terms'||path==='success')state.page=path;
+ else if(ROUTES.includes(path))state.page=path;
  else state.page='404';
  state.selected=null;render();showBrandLoader(420);
 });
 const initialPath=location.pathname.replace(/^\/|\/$/g,'');
 if(initialPath==='')state.page='home';
-else if(['catalog','checkout','account','about','faq','contact','shipping','privacy','terms','success'].includes(initialPath))state.page=initialPath;
+else if(ROUTES.includes(initialPath))state.page=initialPath;
 else state.page='404';
 render();
 showBrandLoader(900);
+loadStock();
+initAdmin(() => { if(state.page==='admin') render(); });
 initAccount(() => {
  if(state.page==='account') render();
  else document.querySelectorAll('.member-header').forEach(button => {

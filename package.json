@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "qa:static": "node qa-static.mjs",
-    "test": "node --test lib/checkout.test.js src/shopier-checkout.test.js api/shopier/products.test.js api/auth/config.test.js src/account.test.js"
+    "test": "node --test lib/checkout.test.js src/shopier-checkout.test.js api/shopier/products.test.js api/auth/config.test.js src/account.test.js tests/*.test.js",
+    "test:sql": "psql \"$DATABASE_URL\" -f supabase/tests/orders_inventory.test.sql"
   },
   "devDependencies": {
     "vite": "^6.1.0"
